@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KIZUNA Project Demo v5.0</title>
+    
+    <!-- Libraries -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        :root {
+            --primary-citizen: #10b981;
+            --primary-community: #f59e0b;
+            --primary-admin: #3b82f6;
+            --danger: #ef4444;
+            --bg-body: #f8fafc;
+            --panel-bg: #ffffff;
+            --sidebar-width: 80px;
+        }
+
+        * { box-sizing: border-box; font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", sans-serif; }
+        body { margin: 0; background: var(--bg-body); height: 100vh; overflow: hidden; display: flex; }
+
+        /* --- SIDEBAR (Role Switcher) --- */
+        .role-sidebar {
+            width: var(--sidebar-width); background: #1e293b; color: white;
+            display: flex; flex-direction: column; align-items: center; padding-top: 20px; gap: 20px;
+            z-index: 9999; box-shadow: 4px 0 10px rgba(0,0,0,0.1);
+        }
+        .role-btn {
+            width: 56px; height: 56px; border-radius: 16px; border: none; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-size: 10px; gap: 4px; transition: all 0.2s; opacity: 0.5; background: rgba(255,255,255,0.1); color: white;
+        }
+        .role-btn:hover { opacity: 0.8; transform: scale(1.05); }
+        .role-btn.active { opacity: 1; transform: scale(1.1); box-shadow: 0 0 15px rgba(255,255,255,0.2); }
+        .role-btn.active.citizen { background: var(--primary-citizen); }
+        .role-btn.active.community { background: var(--primary-community); }
+        .role-btn.active.admin { background: var(--primary-admin); }
+        .role-icon { font-size: 20px; margin-bottom: 2px; }
+
+        /* --- MAIN STAGE --- */
+        .stage { flex-grow: 1; position: relative; overflow: hidden; }
+        .view-panel {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; flex-direction: column;
+            animation: fadeIn 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .view-panel.active { display: flex; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+
+        /* --- 1. CITIZEN VIEW (Mobile) --- */
+        .citizen-wrapper {
+            width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+            background-image: radial-gradient(#e2e8f0 1px, transparent 1px); background-size: 20px 20px;
+        }
+        .phone-frame {
+            width: 375px; height: 750px; background: white; border-radius: 40px;
+            border: 8px solid #333; position: relative; overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.2); display: flex; flex-direction: column;
+        }
+        .c-header { background: var(--primary-citizen); color: white; padding: 20px; text-align: center; }
+        .c-content { flex: 1; padding: 20px; background: #ecfdf5; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 20px; transition: background 0.3s; }
+        
+        .sos-btn {
+            width: 180px; height: 180px; border-radius: 50%; border: none; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            color: white; font-weight: bold; font-size: 24px; box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            transition: all 0.3s;
+        }
+        .sos-btn.normal { background: var(--danger); animation: pulse-red 2s infinite; }
+        .sos-btn.waiting { background: #64748b; cursor: not-allowed; border: 4px solid #cbd5e1; }
+        .sos-btn.processing { background: var(--primary-community); border: 4px solid #fde68a; animation: pulse-yellow 2s infinite; cursor: default; }
+
+        .c-status-card {
+            background: white; padding: 15px; border-radius: 12px; width: 100%;
+            text-align: center; box-shadow: 0 4px 10px rgba(0,0,0,0.05); display: none;
+            border-left: 5px solid var(--primary-community);
+        }
+
+        /* --- 2. COMMUNITY VIEW (Dashboard) --- */
+        .community-grid {
+            display: grid; grid-template-columns: 350px 1fr; height: 100%;
+        }
+        .co-sidebar {
+            background: white; border-right: 1px solid #e2e8f0; display: flex; flex-direction: column;
+        }
+        .co-map-area { height: 50%; width: 100%; position: relative; }
+        #co-map { width: 100%; height: 100%; z-index: 1; }
+        
+        .co-inventory {
+            height: 50%; padding: 20px; overflow-y: auto; background: #fff; border-top: 1px solid #e2e8f0;
+        }
+        .inv-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px; background: #f8fafc; border-radius: 8px; margin-bottom: 10px;
+        }
+        .inv-ctrl { display: flex; gap: 5px; align-items: center; }
+        .inv-btn { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #ccc; cursor: pointer; background: white; }
+        
+        .co-main { background: #fffbeb; padding: 30px; overflow-y: auto; }
+        .sos-card {
+            background: white; padding: 20px; border-radius: 12px; margin-bottom: 15px;
+            border-left: 6px solid var(--danger); box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            display: flex; justify-content: space-between; align-items: center;
+            transition: all 0.3s;
+        }
+        .sos-card.processing { border-left-color: var(--primary-community); background: #fff7ed; }
+
+        /* --- 3. ADMIN VIEW (Command Center) --- */
+        .admin-layout {
+            display: grid; grid-template-rows: 60px 1fr; height: 100%; background: #0f172a; color: #e2e8f0;
+        }
+        .ad-header {
+            background: #1e293b; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid #334155;
+        }
+        .ad-content {
+            display: grid; grid-template-columns: 300px 1fr 350px; gap: 1px; background: #334155;
+        }
+        .ad-panel { background: #0f172a; padding: 15px; display: flex; flex-direction: column; }
+        
+        .log-entry { font-size: 12px; padding: 6px 0; border-bottom: 1px solid #334155; color: #94a3b8; }
+        .log-entry b { color: white; }
+        .log-entry.alert { color: #fca5a5; }
+
+        /* --- ANIMATIONS & UTILS --- */
+        @keyframes pulse-red { 0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239,68,68,0.7); } 70% { transform: scale(1); box-shadow: 0 0 0 20px rgba(239,68,68,0); } 100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+        @keyframes pulse-yellow { 0% { box-shadow: 0 0 0 0 rgba(245,158,11,0.7); } 70% { box-shadow: 0 0 0 15px rgba(245,158,11,0); } 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0); } }
+        
+        .toast {
+            position: absolute; top: 20px; right: 20px; background: #333; color: white; padding: 15px 25px; border-radius: 8px;
+            transform: translateX(150%); transition: transform 0.3s; z-index: 10000; border-left: 5px solid #ccc;
+        }
+        .toast.show { transform: translateX(0); }
+        .toast.alert { border-color: var(--danger); }
+        .toast.success { border-color: var(--primary-citizen); }
+        .toast.info { border-color: var(--primary-community); }
+
+        /* Map Pins */
+        .pin-custom { width: 30px; height: 30px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: flex; justify-content: center; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
+        .pin-custom i { transform: rotate(45deg); color: white; font-size: 14px; }
+        .bg-red { background: var(--danger); }
+        .bg-yellow { background: var(--primary-community); }
+        .bg-blue { background: var(--primary-admin); }
+    </style>
+</head>
+<body>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="toast">Message</div>
+
+    <!-- SIDEBAR -->
+    <div class="role-sidebar">
+        <div style="font-weight:bold; font-size:12px; margin-bottom:10px;">ROLE</div>
+        <button class="role-btn active citizen" onclick="setRole('citizen')">
+            <i class="fa-solid fa-mobile-screen role-icon"></i>市民
+        </button>
+        <button class="role-btn community" onclick="setRole('community')">
+            <i class="fa-solid fa-house-chimney role-icon"></i>拠点
+        </button>
+        <button class="role-btn admin" onclick="setRole('admin')">
+            <i class="fa-solid fa-building-columns role-icon"></i>行政
+        </button>
+    </div>
+
+    <!-- MAIN STAGE -->
+    <div class="stage">
+
+        <!-- VIEW 1: CITIZEN (SMARTPHONE) -->
+        <div id="view-citizen" class="view-panel active">
+            <div class="citizen-wrapper">
+                <div class="phone-frame">
+                    <div class="c-header">
+                        <h3>KIZUNA Life</h3>
+                        <small>ID: U-12345</small>
+                    </div>
+                    <div class="c-content" id="c-bg">
+                        <!-- Disaster Mode Alert -->
+                        <div style="background:#fee2e2; color:#991b1b; padding:10px; border-radius:8px; font-size:12px; width:100%;">
+                            <i class="fa-solid fa-triangle-exclamation"></i> <b>災害警戒モード発令中</b>
+                        </div>
+
+                        <!-- SOS Button Area -->
+                        <button id="btn-sos" class="sos-btn normal" onclick="sendSOS()">
+                            <i class="fa-solid fa-tower-broadcast" style="font-size:40px; margin-bottom:10px;"></i>
+                            SOS
+                        </button>
+                        <p id="c-msg" style="color:#64748b; font-weight:bold; font-size:14px;">タップして救助要請</p>
+
+                        <!-- Status Card (Hidden) -->
+                        <div id="c-status" class="c-status-card">
+                            <h4 style="margin:0 0 5px 0; color:#b45309;">
+                                <i class="fa-solid fa-person-running"></i> 救助が向かっています
+                            </h4>
+                            <p style="margin:0; font-size:12px; color:#666;">担当: 加須駅前サロン</p>
+                        </div>
+
+                        <button id="btn-cancel" onclick="cancelSOS()" style="border:none; background:none; text-decoration:underline; color:#94a3b8; font-size:12px; display:none; margin-top:20px;">
+                            誤報のためキャンセル
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 2: COMMUNITY (TABLET DASHBOARD) -->
+        <div id="view-community" class="view-panel">
+            <div class="community-grid">
+                <!-- LEFT: Map & Inventory -->
+                <div class="co-sidebar">
+                    <div class="co-map-area">
+                        <div id="co-map"></div>
+                        <div style="position:absolute; top:10px; left:10px; z-index:999; background:white; padding:5px 10px; border-radius:4px; font-size:12px; font-weight:bold; box-shadow:0 2px 5px rgba(0,0,0,0.2);">
+                            <i class="fa-solid fa-location-dot" style="color:#3b82f6"></i> 加須駅前サロン
+                        </div>
+                    </div>
+                    <div class="co-inventory">
+                        <h4 style="margin-top:0; color:#475569;"><i class="fa-solid fa-boxes-stacked"></i> 備蓄管理 (Real-time)</h4>
+                        
+                        <!-- Item 1: Water -->
+                        <div class="inv-item">
+                            <span><i class="fa-solid fa-bottle-water" style="color:#3b82f6"></i> 水 (2L)</span>
+                            <div class="inv-ctrl">
+                                <button class="inv-btn" onclick="updateStock('water', -1)">-</button>
+                                <span id="stock-water" style="font-weight:bold; width:30px; text-align:center;">42</span>
+                                <button class="inv-btn" onclick="updateStock('water', 1)">+</button>
+                            </div>
+                        </div>
+
+                        <!-- Item 2: Blankets -->
+                        <div class="inv-item">
+                            <span><i class="fa-solid fa-rug" style="color:#f59e0b"></i> 毛布</span>
+                            <div class="inv-ctrl">
+                                <button class="inv-btn" onclick="updateStock('blanket', -1)">-</button>
+                                <span id="stock-blanket" style="font-weight:bold; width:30px; text-align:center;">15</span>
+                                <button class="inv-btn" onclick="updateStock('blanket', 1)">+</button>
+                            </div>
+                        </div>
+
+                        <button onclick="reportStock()" style="width:100%; background:#3b82f6; color:white; border:none; padding:8px; border-radius:6px; cursor:pointer; margin-top:10px;">
+                            <i class="fa-solid fa-cloud-arrow-up"></i> 在庫状況を更新・報告
+                        </button>
+                    </div>
+                </div>
+                <!-- RIGHT: Alerts -->
+                <div class="co-main">
+                    <h2 style="margin-top:0; color:#b45309;"><i class="fa-solid fa-bell"></i> 要支援アラート</h2>
+                    <div id="co-alert-list">
+                        <div id="co-empty" style="text-align:center; color:#94a3b8; margin-top:50px;">
+                            現在、対応エリア内のSOSはありません。<br>マップは正常です。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 3: ADMIN (DESKTOP COMMAND) -->
+        <div id="view-admin" class="view-panel">
+            <div class="admin-layout">
+                <div class="ad-header">
+                    <div style="font-weight:bold; font-size:18px;">KIZUNA Command Center</div>
+                    <div style="font-size:12px; color:#94a3b8;">System Status: <span style="color:#10b981">ONLINE</span></div>
+                </div>
+                <div class="ad-content">
+                    <!-- Col 1: Stats -->
+                    <div class="ad-panel" style="border-right:1px solid #334155;">
+                        <h4 style="color:#94a3b8; margin-top:0;">被害状況サマリー</h4>
+                        <canvas id="chart-sos" height="200"></canvas>
+                        <div style="margin-top:20px; display:flex; justify-content:space-between; border-bottom:1px solid #334155; padding-bottom:5px;">
+                            <span>SOS受信</span> <b style="color:#ef4444" id="stat-active">0</b>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; padding-top:5px;">
+                            <span>対応完了</span> <b style="color:#10b981" id="stat-resolved">0</b>
+                        </div>
+                    </div>
+                    <!-- Col 2: Supply Chain (Connected to Community) -->
+                    <div class="ad-panel">
+                        <h4 style="color:#94a3b8; margin-top:0;">地域備蓄モニタリング</h4>
+                        <canvas id="chart-stock" height="150"></canvas>
+                        <div style="margin-top:10px; font-size:12px; color:#64748b;">
+                            ※各拠点からの在庫更新がリアルタイム反映されます
+                        </div>
+                    </div>
+                    <!-- Col 3: Logs -->
+                    <div class="ad-panel" style="border-left:1px solid #334155;">
+                        <h4 style="color:#94a3b8; margin-top:0;">リアルタイムログ</h4>
+                        <div id="ad-logs" style="overflow-y:auto; height:100%;">
+                            <div class="log-entry">System Initialized.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- SCRIPTS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // --- DATA STATE ---
+        const state = {
+            role: 'citizen',
+            sos: null, // {id, status, time}
+            stock: { water: 42, blanket: 15 },
+            stats: { active: 0, resolved: 0 }
+        };
+
+        const BASE_LATLNG = [36.1238, 139.5988]; // 加須駅
+        let map, sosMarker, homeMarker;
+        let chartSOS, chartStock;
+
+        // --- INIT ---
+        window.onload = () => {
+            initMap();
+            initCharts();
+        };
+
+        // --- ROLE SWITCHER ---
+        function setRole(role) {
+            state.role = role;
+            // UI Update
+            document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('active'));
+            document.querySelector(`.role-btn.${role}`).classList.add('active');
+            
+            document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById(`view-${role}`).classList.add('active');
+
+            if(role === 'community') setTimeout(() => map.invalidateSize(), 100);
+        }
+
+        // --- MAP LOGIC ---
+        function initMap() {
+            map = L.map('co-map', { zoomControl: false }).setView(BASE_LATLNG, 15);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OSM'
+            }).addTo(map);
+
+            // Base Marker
+            const iconBase = L.divIcon({
+                className: 'custom-pin',
+                html: `<div class="pin-custom bg-blue"><i class="fa-solid fa-house"></i></div>`,
+                iconSize: [30, 30], iconAnchor: [15, 30]
+            });
+            homeMarker = L.marker(BASE_LATLNG, {icon: iconBase}).addTo(map);
+        }
+
+        // --- CHARTS LOGIC ---
+        function initCharts() {
+            // SOS Chart
+            const ctx1 = document.getElementById('chart-sos').getContext('2d');
+            chartSOS = new Chart(ctx1, {
+                type: 'doughnut',
+                data: {
+                    labels: ['未対応', '完了'],
+                    datasets: [{ data: [0, 0], backgroundColor: ['#ef4444', '#10b981'], borderWidth:0 }]
+                },
+                options: { plugins: { legend: { display: true, labels: {color:'white'} } } }
+            });
+
+            // Stock Chart
+            const ctx2 = document.getElementById('chart-stock').getContext('2d');
+            chartStock = new Chart(ctx2, {
+                type: 'bar',
+                data: {
+                    labels: ['水 (2L)', '毛布'],
+                    datasets: [{
+                        label: '加須駅前サロン在庫',
+                        data: [42, 15],
+                        backgroundColor: ['#3b82f6', '#f59e0b']
+                    }]
+                },
+                options: {
+                    scales: { y: { grid:{color:'#334155'}, ticks:{color:'#94a3b8'} }, x: { ticks:{color:'#94a3b8'} } },
+                    plugins: { legend: { display: false } }
+                }
+            });
+        }
+
+        // --- CITIZEN ACTIONS ---
+        function sendSOS() {
+            if(state.sos) return;
+            
+            // Logic
+            state.sos = { id: 'U-12345', status: 'waiting', time: new Date() };
+            state.stats.active++;
+            
+            // Citizen UI
+            const btn = document.getElementById('btn-sos');
+            btn.className = 'sos-btn waiting';
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" style="font-size:40px; margin-bottom:10px;"></i> 送信済<br><span style="font-size:12px">待機中...</span>';
+            document.getElementById('c-msg').innerText = '位置情報を送信しました。動かないでください。';
+            document.getElementById('btn-cancel').style.display = 'block';
+            
+            showToast('alert', 'SOS発信完了！');
+            
+            // Sync other views
+            addCommunityAlert();
+            addLog('SOS', 'SOS受信: 市民ID U-12345 (GPS: 阿良川)');
+            updateStats();
+        }
+
+        function cancelSOS() {
+            if(!confirm('SOSを取り消しますか？')) return;
+            resetFlow();
+            showToast('success', 'SOSを取り消しました');
+            addLog('INFO', 'SOSキャンセル: 本人による取消');
+        }
+
+        // --- COMMUNITY ACTIONS ---
+        function updateStock(item, change) {
+            state.stock[item] += change;
+            if(state.stock[item] < 0) state.stock[item] = 0;
+            
+            // UI Update
+            document.getElementById(`stock-${item}`).innerText = state.stock[item];
+        }
+
+        function reportStock() {
+            // Update Admin Chart
+            chartStock.data.datasets[0].data = [state.stock.water, state.stock.blanket];
+            chartStock.update();
+            
+            // Check Low Stock
+            if(state.stock.water < 10) {
+                addLog('ALERT', '在庫不足警報: 加須駅前サロン (水 残り' + state.stock.water + ')');
+                showToast('alert', '在庫不足アラートを行政へ送信しました');
+            } else {
+                addLog('INFO', '在庫更新: 加須駅前サロン');
+                showToast('success', '在庫状況を本部に報告しました');
+            }
+        }
+
+        function addCommunityAlert() {
+            document.getElementById('co-empty').style.display = 'none';
+            const list = document.getElementById('co-alert-list');
+            
+            // Add Map Marker
+            const lat = BASE_LATLNG[0] + 0.003;
+            const lng = BASE_LATLNG[1] + 0.003;
+            const iconSOS = L.divIcon({ className: 'custom-pin', html: `<div class="pin-custom bg-red"><i class="fa-solid fa-bell"></i></div>`, iconSize: [30, 30] });
+            sosMarker = L.marker([lat, lng], {icon: iconSOS}).addTo(map).bindPopup('要救助').openPopup();
+            map.flyTo([lat, lng], 16);
+
+            // Add List Item
+            const card = document.createElement('div');
+            card.className = 'sos-card';
+            card.id = 'sos-card';
+            card.innerHTML = `
+                <div>
+                    <b>市民 U-12345</b>
+                    <div style="font-size:12px; color:#64748b;">阿良川エリア (距離 350m)</div>
+                </div>
+                <button onclick="startRescue()" style="background:var(--primary-community); color:white; border:none; padding:8px 16px; border-radius:4px; font-weight:bold; cursor:pointer;">対応開始</button>
+            `;
+            list.prepend(card);
+        }
+
+        function startRescue() {
+            // Update Citizen UI
+            const btn = document.getElementById('btn-sos');
+            btn.className = 'sos-btn processing';
+            btn.innerHTML = '<i class="fa-solid fa-person-running" style="font-size:40px; margin-bottom:10px;"></i> 対応中<br><span style="font-size:12px">スタッフ急行中</span>';
+            document.getElementById('c-status').style.display = 'block';
+            document.getElementById('btn-cancel').style.display = 'none';
+
+            // Update Community UI
+            const card = document.getElementById('sos-card');
+            card.classList.add('processing');
+            card.querySelector('button').innerText = '解決報告';
+            card.querySelector('button').style.background = 'var(--primary-citizen)';
+            card.querySelector('button').onclick = resolveRescue;
+            
+            // Map update
+            sosMarker.closePopup();
+            const iconProc = L.divIcon({ className: 'custom-pin', html: `<div class="pin-custom bg-yellow"><i class="fa-solid fa-person-running"></i></div>`, iconSize: [30, 30] });
+            sosMarker.setIcon(iconProc);
+
+            addLog('INFO', '対応開始: 加須駅前サロン -> 市民 U-12345');
+            showToast('info', '対応を開始しました');
+        }
+
+        function resolveRescue() {
+            if(!confirm('救助完了を報告しますか？')) return;
+            
+            resetFlow();
+            state.stats.resolved++;
+            state.stats.active--;
+            updateStats();
+            
+            addLog('SUCCESS', '救助完了: 市民 U-12345 (無事保護)');
+            showToast('success', '解決報告完了！お疲れ様でした。');
+        }
+
+        // --- UTILS ---
+        function resetFlow() {
+            state.sos = null;
+            // Reset Citizen
+            const btn = document.getElementById('btn-sos');
+            btn.className = 'sos-btn normal';
+            btn.innerHTML = '<i class="fa-solid fa-tower-broadcast" style="font-size:40px; margin-bottom:10px;"></i> SOS';
+            document.getElementById('c-msg').innerText = 'タップして救助要請';
+            document.getElementById('c-status').style.display = 'none';
+            document.getElementById('btn-cancel').style.display = 'none';
+            
+            // Reset Community
+            if(sosMarker) map.removeLayer(sosMarker);
+            const card = document.getElementById('sos-card');
+            if(card) card.remove();
+            document.getElementById('co-empty').style.display = 'block';
+        }
+
+        function addLog(type, msg) {
+            const box = document.getElementById('ad-logs');
+            const div = document.createElement('div');
+            div.className = 'log-entry ' + (type === 'ALERT' ? 'alert' : '');
+            div.innerHTML = `[${new Date().toLocaleTimeString()}] <b>${type}</b>: ${msg}`;
+            box.prepend(div);
+        }
+
+        function updateStats() {
+            chartSOS.data.datasets[0].data = [state.stats.active, state.stats.resolved];
+            chartSOS.update();
+            document.getElementById('stat-active').innerText = state.stats.active;
+            document.getElementById('stat-resolved').innerText = state.stats.resolved;
+        }
+
+        function showToast(type, msg) {
+            const t = document.getElementById('toast');
+            t.className = `toast ${type} show`;
+            t.innerText = msg;
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+    </script>
+</body>
+</html>
